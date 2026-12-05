@@ -69,6 +69,19 @@ export function biasValue() {
   return f.n ? adjust(8) - 8 : 0;
 }
 
+// Points for an amount of a food. `factor` is the amount relative to the
+// food's default serving; `nutrition` is the nutrition for that amount.
+// An exact correction wins and scales with the amount; otherwise the
+// calculated value gets the adjustment learned from everyone's corrections.
+export function pointsFor(item, factor = 1, nutrition = null) {
+  if (item.zero) return 0;
+  const e = calibratedEntry(item);
+  if (e) return Math.max(0, Math.round(e.entered * factor));
+  let raw = nutrition ? pointsRaw(nutrition) : null;
+  if (raw == null) raw = (item.pointsRaw ?? item.points ?? 0) * factor;
+  return Math.max(0, Math.round(adjust(raw)));
+}
+
 // Points for the food's default serving (lists, badges).
 export function effectivePoints(item) {
   return pointsFor(item, 1, item.nutrition && Object.keys(item.nutrition).length ? item.nutrition : null);

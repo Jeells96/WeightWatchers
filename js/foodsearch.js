@@ -90,15 +90,21 @@ function calc(item, amount, unitIdx) {
 }
 
 // ---- Logging ----------------------------------------------------------------
-function track(item, meal, dateKey, amount, unitIdx) {
+function track(item, meal, dateKey, amount, unitIdx, replace = null) {
   const r = calc(item, amount, unitIdx);
   const clean = { ...item };
   delete clean._real;
+  const entry = {
+    id: item.id, name: item.name, brand: item.brand || "", serving: r.label,
+    points: r.points, qty: 1, nutrition: r.nutrition, zero: !!item.zero,
+    amt: amount, unitIdx, loggedAt: Date.now(), ref: clean,
+  };
   mutate((d) => {
-    dayLog(dateKey).meals[meal].push({
-      id: item.id, name: item.name, brand: item.brand || "", serving: r.label,
-      points: r.points, qty: 1, nutrition: r.nutrition, zero: !!item.zero, loggedAt: Date.now(), ref: clean,
-    });
+    if (replace) {
+      const from = dayLog(dateKey).meals[replace.meal];
+      from.splice(replace.index, 1);
+    }
+    dayLog(dateKey).meals[meal].push(entry);
     d.recents = [clean, ...(d.recents || []).filter((x) => !(x.name === item.name && (x.brand || "") === (item.brand || "")))].slice(0, 30);
   });
   return r;
@@ -223,9 +229,13 @@ export function openAddFood(defaultMeal = "breakfast", dateKey = todayKey(), opt
   function loggedRow(it, idx) {
     const n = it.nutrition || {};
     const q = it.qty || 1;
-    return h("div", { class: "res-row logged" },
-      h("button", { class: "res-add del", "aria-label": "Remove", onClick: () => { mutate(() => dayLog(dateKey).meals[meal].splice(idx, 1)); render(); } }, icon("trash")),
-      h("div", { class: "res-main" }, h("div", { class: "res-name" }, it.name), h("div", { class: "res-sub" }, it.serving || "")),
+    const open = () => {
+      const base = it.ref || { id: it.id, name: it.name, brand: it.brand || "", serving: it.serving || "1 serving", grams: null, nutrition: it.nutrition || {}, zero: !!it.zero, points: it.points, pointsRaw: it.points };
+      openFoodDetail(base, { ...ctx, edit: { meal, index: idx, entry: it } });
+    };
+    return h("div", { class: "res-row logged", onClick: open },
+      h("button", { class: "res-add del", "aria-label": "Remove", onClick: (e) => { e.stopPropagation(); mutate(() => dayLog(dateKey).meals[meal].splice(idx, 1)); render(); } }, icon("trash")),
+      h("div", { class: "res-main" }, h("div", { class: "res-name" }, it.name), h("div", { class: "res-sub" }, (it.serving || "") + " · tap to edit")),
       h("div", { class: "res-stats" },
         h("div", { class: "res-macros" },
           h("div", {}, icon("drumstick"), `${Math.round((n.protein || 0) * q)}g`),
@@ -331,9 +341,10 @@ function shortDate(key) {
 // ============================================================================
 export function openFoodDetail(item, ctx) {
   const m = model(item);
-  let { whole, frac } = split(m.defAmt);
-  let unitIdx = 0;
-  let typed = null; // amount typed into the servings box overrides the picker
+  const edit = ctx.edit || null;                 // { meal, index, entry } when editing
+  let { whole, frac } = split(edit && edit.entry.amt != null ? edit.entry.amt : m.defAmt);
+  let unitIdx = edit && edit.entry.unitIdx != null && m.units[edit.entry.unitIdx] ? edit.entry.unitIdx : 0;
+  let typed = edit && edit.entry.amt != null ? edit.entry.amt : null; // typed amount overrides the picker
   const amount = () => (typed != null ? typed : whole + FRACTIONS[frac].v);
   let r = calc(item, amount(), unitIdx);
 
@@ -350,7 +361,7 @@ export function openFoodDetail(item, ctx) {
   });
 
   let sh;
-  const head = h("div", { class: "tr-head" }, favBtn, h("div", { class: "tr-center" }, h("div", { class: "td-title" }, "Track food")),
+  const head = h("div", { class: "tr-head" }, favBtn, h("div", { class: "tr-center" }, h("div", { class: "td-title" }, edit ? "Edit food" : "Track food")),
     h("button", { class: "tr-icon", "aria-label": "Close", onClick: () => sh.close() }, icon("close")));
 
   const ptsCircle = h("button", { class: "td-pts", "aria-label": "Correct Points" });
@@ -376,7 +387,7 @@ export function openFoodDetail(item, ctx) {
     howBody);
 
   const mealLine = h("button", { class: "td-meal" });
-  const renderMeal = () => mealLine.replaceChildren(`Tracking to ${mealLabel(ctx.getMeal())} · ${prettyDate(ctx.dateKey)}`);
+  const renderMeal = () => mealLine.replaceChildren(`${edit ? "Editing in" : "Tracking to"} ${mealLabel(ctx.getMeal())} · ${prettyDate(ctx.dateKey)}`);
 
   const body = h("div", { class: "td-body" },
     h("div", { class: "td-top" },
@@ -384,10 +395,16 @@ export function openFoodDetail(item, ctx) {
       ptsCircle),
     mealLine, how, servBox, insights, table);
   const trackBtn = h("button", { class: "btn-track", onClick: () => {
-    track(item, ctx.getMeal(), ctx.dateKey, amount(), unitIdx);
-    toast(`Tracked to ${mealLabel(ctx.getMeal())}`);
+    track(item, ctx.getMeal(), ctx.dateKey, amount(), unitIdx, edit);
+    toast(edit ? "Updated" : `Tracked to ${mealLabel(ctx.getMeal())}`);
     sh.close(); ctx.onTracked && ctx.onTracked();
-  } }, "Track");
+  } }, edit ? "Update" : "Track");
+  if (edit) {
+    body.append(h("button", { class: "btn-ghost danger del-logged", onClick: () => {
+      mutate(() => dayLog(ctx.dateKey).meals[edit.meal].splice(edit.index, 1));
+      toast("Removed"); sh.close(); ctx.onTracked && ctx.onTracked();
+    } }, "Remove from " + mealLabel(edit.meal)));
+  }
 
   sh = sheet(null, body, { full: true, header: head, footer: trackBtn });
   ptsCircle.addEventListener("click", correct);

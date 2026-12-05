@@ -1,5 +1,5 @@
 // Simple offline shell cache. Bump VERSION to force an update.
-const VERSION = "ww-v22";
+const VERSION = "ww-v23";
 const SHELL = [
   "./",
   "./index.html",

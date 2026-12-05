@@ -788,3 +788,5 @@ body { background: var(--bg); }
 .tab { justify-content: flex-start; padding-top: 8px; }
 .fab-float { bottom: calc(60px + max(var(--safe-bottom) - 12px, 6px) + 16px); }
 .scroll { padding-top: 0; padding-bottom: calc(60px + var(--safe-bottom) + 40px); }
+.del-logged { margin-top: 4px; }
+.res-row.logged { cursor: pointer; }
