@@ -9,6 +9,7 @@ import { state, mutate, dayLog, todayKey } from "./state.js";
 import { pointsFor, calibratedEntry, saveCalibration, removeByKey, calKey } from "./calibrations.js";
 import { pointsRaw } from "./points.js";
 import { searchCustom, saveCustomFood } from "./customfoods.js";
+import { allRecipes, searchRecipes, recipeItem, openRecipeBuilder } from "./recipes.js";
 
 const MEALS = [
   { key: "breakfast", label: "Breakfast" },
@@ -114,6 +115,7 @@ function track(item, meal, dateKey, amount, unitIdx, replace = null) {
 // Track sheet
 // ============================================================================
 export function openAddFood(defaultMeal = "breakfast", dateKey = todayKey(), opts = {}) {
+  const pick = opts.pick || null;   // ingredient picker mode
   let meal = defaultMeal;
   let query = "";
   let token = 0;
@@ -133,8 +135,9 @@ export function openAddFood(defaultMeal = "breakfast", dateKey = todayKey(), opt
 
   let sh;
   const head = h("div", { class: "tr-head" },
-    h("button", { class: "tr-icon", "aria-label": "Quick add", onClick: () => quickAdd() }, icon("plus")),
-    h("div", { class: "tr-center" }, titleBtn, h("div", { class: "tr-date" }, prettyDate(dateKey) === "Today" ? `Today, ${shortDate(dateKey)}` : prettyDate(dateKey))),
+    pick ? h("span") : h("button", { class: "tr-icon", "aria-label": "Quick add", onClick: () => quickAdd() }, icon("plus")),
+    pick ? h("div", { class: "tr-center" }, h("div", { class: "td-title" }, "Add ingredient"))
+         : h("div", { class: "tr-center" }, titleBtn, h("div", { class: "tr-date" }, prettyDate(dateKey) === "Today" ? `Today, ${shortDate(dateKey)}` : prettyDate(dateKey))),
     h("button", { class: "tr-icon", "aria-label": "Close", onClick: () => sh.close() }, icon("close")));
 
   const input = h("input", { class: "tr-input", type: "search", placeholder: "Search and track food", autocomplete: "off", autocorrect: "off", autocapitalize: "none" });
@@ -150,7 +153,7 @@ export function openAddFood(defaultMeal = "breakfast", dateKey = todayKey(), opt
   let t;
   input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { query = input.value.trim(); browseCat = null; render(); }, 260); });
 
-  const ctx = { getMeal: () => meal, dateKey, onTracked: () => render() };
+  const ctx = { getMeal: () => meal, dateKey, onTracked: () => render(), pick: pick ? (...a) => { sh.close(); pick(...a); } : null };
   render();
   if (opts.scan) setTimeout(() => startScan(), 300);
   else setTimeout(() => input.focus(), 350);
@@ -165,7 +168,14 @@ export function openAddFood(defaultMeal = "breakfast", dateKey = todayKey(), opt
         h("div", { class: "tr-label" }, browseCat.toUpperCase()), ...foodsInCategory(browseCat).map((it) => row(it)));
       return results.replaceChildren(...nodes);
     }
-    const logged = dayLog(dateKey).meals[meal] || [];
+    const recs = allRecipes();
+    if (recs.length) {
+      nodes.push(h("div", { class: "tr-label" }, "MY RECIPES"));
+      recs.forEach((r) => nodes.push(row(recipeItem(r))));
+    }
+    if (!pick) nodes.push(h("button", { class: "create-row", onClick: () => openRecipeBuilder(null, () => render()) }, icon("bowl"),
+      h("div", {}, h("div", { class: "cr-h" }, "Create a recipe"), h("div", { class: "cr-p" }, "Build a meal from ingredients and track it with one tap"))));
+    const logged = pick ? [] : (dayLog(dateKey).meals[meal] || []);
     if (logged.length) {
       nodes.push(h("div", { class: "tr-label" }, `TRACKED IN ${mealLabel(meal).toUpperCase()}`));
       logged.forEach((it, idx) => nodes.push(loggedRow(it, idx)));
@@ -185,7 +195,7 @@ export function openAddFood(defaultMeal = "breakfast", dateKey = todayKey(), opt
 
   async function renderSearch() {
     const my = ++token;
-    const local = [...searchCustom(query), ...searchLocal(query)];
+    const local = [...searchRecipes(query).map(recipeItem), ...searchCustom(query), ...searchLocal(query)];
     const show = (remote, loading) => {
       const nodes = [h("div", { class: "tr-label" }, "SEARCH RESULTS")];
       local.slice(0, 12).forEach((it) => nodes.push(row(it)));
@@ -210,6 +220,7 @@ export function openAddFood(defaultMeal = "breakfast", dateKey = todayKey(), opt
     const add = h("button", { class: "res-add", "aria-label": "Track " + item.name }, icon("plus"));
     add.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (pick) { const a = model(item).defAmt; sh.close(); pick(item, a, 0, calc(item, a, 0)); return; }
       track(item, meal, dateKey, model(item).defAmt, 0);
       add.classList.add("done"); add.replaceChildren(icon("check"));
       toast(`Tracked to ${mealLabel(meal)}`);
@@ -387,7 +398,7 @@ export function openFoodDetail(item, ctx) {
     howBody);
 
   const mealLine = h("button", { class: "td-meal" });
-  const renderMeal = () => mealLine.replaceChildren(`${edit ? "Editing in" : "Tracking to"} ${mealLabel(ctx.getMeal())} · ${prettyDate(ctx.dateKey)}`);
+  const renderMeal = () => mealLine.replaceChildren(ctx.pick ? "Adding to your recipe" : `${edit ? "Editing in" : "Tracking to"} ${mealLabel(ctx.getMeal())} · ${prettyDate(ctx.dateKey)}`);
 
   const body = h("div", { class: "td-body" },
     h("div", { class: "td-top" },
@@ -395,11 +406,12 @@ export function openFoodDetail(item, ctx) {
       ptsCircle),
     mealLine, how, servBox, insights, table);
   const trackBtn = h("button", { class: "btn-track", onClick: () => {
+    if (ctx.pick) { sh.close(); ctx.pick(item, amount(), unitIdx, calc(item, amount(), unitIdx)); return; }
     track(item, ctx.getMeal(), ctx.dateKey, amount(), unitIdx, edit);
     toast(edit ? "Updated" : `Tracked to ${mealLabel(ctx.getMeal())}`);
     sh.close(); ctx.onTracked && ctx.onTracked();
-  } }, edit ? "Update" : "Track");
-  if (edit) {
+  } }, ctx.pick ? "Add ingredient" : edit ? "Update" : "Track");
+  if (edit && !ctx.pick) {
     body.append(h("button", { class: "btn-ghost danger del-logged", onClick: () => {
       mutate(() => dayLog(ctx.dateKey).meals[edit.meal].splice(edit.index, 1));
       toast("Removed"); sh.close(); ctx.onTracked && ctx.onTracked();
@@ -505,3 +517,5 @@ export function toggle(on, cb) {
   el.addEventListener("click", () => { on = !on; el.classList.toggle("on", on); cb(on); });
   return el;
 }
+
+export { calc, model, split, fmtAmt, unitText, FRACTIONS };

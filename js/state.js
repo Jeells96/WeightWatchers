@@ -68,6 +68,7 @@ export function defaultProfile(name) {
     favorites: [],
     recents: [],
     pointsOverrides: {},      // { "<name>|<brand>": points }  user calibrations
+    recipes: [],              // meals built from ingredients
     friends: [],              // [{id, name, share:{...}}]  (share = what I give them)
     requestsIn: [],           // [{fromId, fromName}]
     requestsOut: [],          // [{toId, toName}]
