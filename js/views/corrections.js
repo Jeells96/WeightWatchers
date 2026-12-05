@@ -1,5 +1,5 @@
 import { h, icon, toast } from "../ui.js";
-import { allCalibrations, updateEntered, removeByKey, biasValue } from "../calibrations.js";
+import { allCalibrations, updateEntered, removeByKey, fit } from "../calibrations.js";
 
 export function renderCorrections() {
   const wrap = h("div", { class: "view" });
@@ -7,11 +7,15 @@ export function renderCorrections() {
   wrap.append(h("div", { class: "topbar" }, h("button", { class: "tb-btn", onClick: () => window.__nav("settings") }, icon("back")), h("div", { class: "tb-title" }, "Points corrections"), h("span")));
 
   const entries = allCalibrations();
-  const bias = biasValue();
+  const f = fit();
+  const pct = Math.round((1 - f.scale) * 100);
 
   wrap.append(h("div", { class: "card" },
     h("div", { class: "set-hint" }, "When anyone changes a food's Points, it's saved here and shared. These also gently shift Points on foods no one has corrected yet."),
-    bias ? h("div", { class: "bias-line" }, `Right now, uncorrected foods are adjusted by ${bias > 0 ? "+" : "−"}${Math.abs(bias).toFixed(1)} on average.`) : null));
+    f.n ? h("div", { class: "bias-line" }, pct === 0
+      ? `Learning from ${f.n} correction${f.n > 1 ? "s" : ""} — the formula looks right, so other foods are left alone.`
+      : `Learned from ${f.n} correction${f.n > 1 ? "s" : ""}: the formula runs about ${Math.abs(pct)}% ${pct > 0 ? "high" : "low"}, so other foods are adjusted ${pct > 0 ? "down" : "up"} in proportion.`)
+      : h("div", { class: "set-hint" }, "Correct a few foods and the app will learn how far off the formula is overall.")));
 
   if (!entries.length) {
     wrap.append(h("div", { class: "card" }, h("div", { class: "empty" }, "No corrections yet. Edit a food's Points when adding it, and it'll show up here.")));
