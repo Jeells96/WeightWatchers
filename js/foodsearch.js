@@ -5,7 +5,7 @@
 //                  serving picker (whole · fraction · unit), insights, nutrition, Track
 import { h, icon, sheet, toast, prettyDate } from "./ui.js";
 import { searchLocal, searchOpenFoodFacts, searchUSDA, lookupBarcode, foodCategories, foodsInCategory } from "./foods.js";
-import { state, mutate, dayLog, todayKey } from "./state.js";
+import { state, mutate, dayLog, todayKey, addDays } from "./state.js";
 import { pointsFor, calibratedEntry, saveCalibration, removeByKey, calKey } from "./calibrations.js";
 import { pointsRaw } from "./points.js";
 import { searchCustom, saveCustomFood } from "./customfoods.js";
@@ -171,11 +171,22 @@ export function openAddFood(defaultMeal = "breakfast", dateKey = todayKey(), opt
     const recs = allRecipes();
     if (recs.length) {
       nodes.push(h("div", { class: "tr-label" }, "MY RECIPES"));
-      recs.forEach((r) => nodes.push(row(recipeItem(r))));
+      recs.forEach((r) => {
+        const node = row(recipeItem(r));
+        node.append(h("button", { class: "rc-edit", "aria-label": "Edit recipe",
+          onClick: (e) => { e.stopPropagation(); openRecipeBuilder(r, () => render()); } }, icon("edit")));
+        nodes.push(node);
+      });
     }
     if (!pick) nodes.push(h("button", { class: "create-row", onClick: () => openRecipeBuilder(null, () => render()) }, icon("bowl"),
       h("div", {}, h("div", { class: "cr-h" }, "Create a recipe"), h("div", { class: "cr-p" }, "Build a meal from ingredients and track it with one tap"))));
     const logged = pick ? [] : (dayLog(dateKey).meals[meal] || []);
+    if (!pick && !logged.length) {
+      const src = recentMealDay();
+      if (src) nodes.push(h("button", { class: "create-row", onClick: () => copyMeal(src) }, icon("clock"),
+        h("div", {}, h("div", { class: "cr-h" }, `Copy ${mealLabel(meal)} from ${prettyDate(src)}`),
+          h("div", { class: "cr-p" }, `${(state.data.log[src].meals[meal] || []).length} item(s) — track them all again`))));
+    }
     if (logged.length) {
       nodes.push(h("div", { class: "tr-label" }, `TRACKED IN ${mealLabel(meal).toUpperCase()}`));
       logged.forEach((it, idx) => nodes.push(loggedRow(it, idx)));
@@ -235,6 +246,22 @@ export function openAddFood(defaultMeal = "breakfast", dateKey = todayKey(), opt
           h("div", {}, icon("drumstick"), `${Math.round(n.protein || 0)}g`),
           h("div", {}, icon("fiber"), `${Math.round(n.fiber || 0)}g`)),
         h("div", { class: "res-pts" + (item.zero ? " zero" : "") + (calibratedEntry(item) ? " edited" : "") }, String(r.points))));
+  }
+
+  // The most recent earlier day that has something in this meal.
+  function recentMealDay() {
+    for (let i = 1; i <= 14; i++) {
+      const k = addDays(dateKey, -i);
+      const items = state.data.log?.[k]?.meals?.[meal];
+      if (items && items.length) return k;
+    }
+    return null;
+  }
+  function copyMeal(src) {
+    const items = (state.data.log[src].meals[meal] || []).map((x) => JSON.parse(JSON.stringify(x)));
+    mutate(() => { const t = dayLog(dateKey).meals[meal]; items.forEach((x) => t.push({ ...x, loggedAt: Date.now() })); });
+    toast(`Copied ${items.length} item(s)`);
+    render();
   }
 
   function loggedRow(it, idx) {

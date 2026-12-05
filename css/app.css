@@ -804,3 +804,5 @@ body { background: var(--bg); }
 .rc-ing-pts.zero { background: #24345f; color: var(--brand-300); }
 .rc-zero { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; font-size: 14px; color: #dfe4ff; }
 .rc-zero input { width: 20px; height: 20px; accent-color: var(--brand-500); }
+.rc-edit { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%; background: #26336a; color: #dfe4ff; display: grid; place-items: center; }
+.rc-edit .ico { width: 19px; height: 19px; }
