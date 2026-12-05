@@ -227,29 +227,53 @@ function fromUSDA(food) {
   return item;
 }
 
+// Remember recent searches: repeats are instant and don't depend on a flaky
+// upstream. Kept in memory and in sessionStorage so it survives a reload.
+const CACHE_MAX = 60;
+const memCache = new Map();
+function cacheGet(q) {
+  const k = q.toLowerCase();
+  if (memCache.has(k)) return memCache.get(k);
+  try {
+    const raw = sessionStorage.getItem("ww_fs_" + k);
+    if (raw) { const v = JSON.parse(raw); memCache.set(k, v); return v; }
+  } catch {}
+  return null;
+}
+function cacheSet(q, items) {
+  const k = q.toLowerCase();
+  memCache.set(k, items);
+  if (memCache.size > CACHE_MAX) memCache.delete(memCache.keys().next().value);
+  try { sessionStorage.setItem("ww_fs_" + k, JSON.stringify(items)); } catch {}
+}
+
 export async function searchUSDA(query, { signal } = {}) {
   const q = query.trim();
   if (!q) return [];
   const dataTypes = encodeURIComponent("Survey (FNDDS),Foundation,SR Legacy,Branded");
   const url = `${USDA}/foods/search?api_key=${encodeURIComponent(getUsdaKey())}` +
     `&query=${encodeURIComponent(q)}&pageSize=40&dataType=${dataTypes}`;
-  // USDA's gateway intermittently returns 400/429/5xx — retry before giving up.
+  const cached = cacheGet(q);
+  if (cached) return cached;
+  // USDA's gateway intermittently returns 400/429/5xx — retry with backoff.
   let res;
-  for (let i = 0; i < 3; i++) {
-    res = await fetch(url, { signal });
-    if (res.ok) break;
-    await new Promise((r) => setTimeout(r, 350 * (i + 1)));
+  for (let i = 0; i < 4; i++) {
+    try { res = await fetch(url, { signal }); } catch (e) { if (signal?.aborted) throw e; res = null; }
+    if (res && res.ok) break;
+    await new Promise((r) => setTimeout(r, 300 * Math.pow(2, i)));
   }
-  if (!res.ok) throw new Error("usda " + res.status);
+  if (!res || !res.ok) throw new Error("usda " + (res ? res.status : "offline"));
   const data = await res.json();
   const words = q.toLowerCase().split(/\s+/).filter((w) => w.length > 1);
   const seen = new Set();
   // Exact brand/word matches first, then foods with real servings; no duplicates.
-  return (data.foods || []).map(fromUSDA).filter(Boolean)
+  const out = (data.foods || []).map(fromUSDA).filter(Boolean)
     .map((it, i) => ({ it, i, all: words.every((w) => (it.name + " " + it.brand).toLowerCase().includes(w)) ? 1 : 0 }))
     .sort((a, b) => (b.all - a.all) || (b.it._real - a.it._real) || a.i - b.i)
     .map((x) => x.it)
     .filter((it) => { const k = it.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  cacheSet(q, out);
+  return out;
 }
 
 export { finalizeItem };
